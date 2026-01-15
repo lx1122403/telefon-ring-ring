@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Telefonliste</title>
+  <style>
+    body {
+      font-family: Arial, Helvetica, sans-serif;
+      background-color: #f4f6f8;
+      margin: 0;
+      padding: 10px; /* iframe / iPhone freundlich */
+    }
+
+    h1 {
+      text-align: center;
+      margin-bottom: 15px;
+      font-size: 20px;
+    }
+
+    .container {
+      max-width: 100%; /* iPhone iframe */
+      margin: 0 auto;
+      background: #ffffff;
+      padding: 15px;
+      border-radius: 10px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+    }
+
+    input, button {
+      font-size: 16px; /* verhindert iOS-Zoom */
+      padding: 10px;
+      margin-bottom: 8px;
+      width: 100%;
+      box-sizing: border-box;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+
+    thead {
+      background-color: #2f80ed;
+      color: #ffffff;
+    }
+
+    th, td {
+      padding: 10px 6px;
+      text-align: left;
+      border-bottom: 1px solid #ddd;
+      font-size: 14px;
+    }
+
+    .deleteBtn {
+      display: none;
+    }
+
+    footer {
+      margin-top: 15px;
+      font-size: 11px;
+      color: #666;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <div id="loginScreen" class="container" style="max-width:400px;">
+    <h1>Zugriff Telefonliste</h1>
+    <p>Bitte Passwort eingeben:</p>
+    <input type="password" id="viewPassword" placeholder="Passwort" style="width:100%; padding:10px; margin-bottom:10px;" />
+    <button onclick="viewLogin()" style="width:100%; padding:10px;">Anmelden</button>
+  </div>
+
+  <div class="container" id="mainContent" style="display:none;">
+    <h1>Telefonliste</h1>
+
+    <div class="search">
+      <input type="text" id="searchInput" placeholder="Suchen nach Name, Abteilung oder Nummer…" onkeyup="filterTable()" />
+    </div>
+
+    <div id="adminArea" style="display:none; margin-bottom:15px;">
+      <input id="name" placeholder="Name" />
+      <input id="dept" placeholder="Abteilung" />
+      <input id="phone" placeholder="Telefon" />
+      <input id="mail" placeholder="E-Mail" />
+      <button onclick="addEntry()">Hinzufügen</button>
+    </div>
+
+    <input type="password" id="adminPassword" placeholder="Admin-Passwort" />
+    <button onclick="login()">🔒 Bearbeiten</button>
+
+    <table id="phoneTable">
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Abteilung</th>
+          <th>Telefon</th>
+          <th>E-Mail</th>
+          <th>Aktion</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Max Mustermann</td>
+          <td>Leitstelle</td>
+          <td>06021 12345</td>
+          <td>max.mustermann@beispiel.de</td>
+          <td><button class="deleteBtn" onclick="deleteRow(this)">❌</button></td>
+        </tr>
+        <tr>
+          <td>Erika Musterfrau</td>
+          <td>Verwaltung</td>
+          <td>06021 67890</td>
+          <td>erika.musterfrau@beispiel.de</td>
+          <td><button class="deleteBtn" onclick="deleteRow(this)">❌</button></td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div id="infoBanner" style="background:#eef3fb; padding:8px; font-size:12px; margin-bottom:10px; border-radius:6px; text-align:center;">
+      🔒 Automatischer Logout nach 3 Minuten Inaktivität aktiv
+    </div>
+
+    <button onclick="manualLogout()">🚪 Logout</button>
+
+    <footer>
+      Diese Telefonliste ist ausschließlich für den internen Dienstgebrauch bestimmt.
+    </footer>
+  </div>
+
+  <script>
+    // =============================
+    // Konfiguration (GitHub-tauglich)
+    // =============================
+    const VIEW_PASSWORD = "lzaschaffenburg";
+    const ADMIN_PASSWORD = "adminlzab";
+    const LOGOUT_TIME = 3 * 60 * 1000; // 3 Minuten
+    const STORAGE_KEY = "telefonliste_entries";
+
+    let isLoggedIn = false;
+    let isAdmin = false;
+    let logoutTimer;
+
+    // =============================
+    // LocalStorage
+    // =============================
+    function saveTable() {
+      const rows = Array.from(document.querySelectorAll('#phoneTable tbody tr')).map(r => {
+        const c = r.querySelectorAll('td');
+        return { name: c[0].innerText, dept: c[1].innerText, phone: c[2].innerText, mail: c[3].innerText };
+      });
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(rows));
+    }
+
+    function loadTable() {
+      const data = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+      const tbody = document.querySelector('#phoneTable tbody');
+      tbody.innerHTML = '';
+      data.forEach(d => {
+        const row = document.createElement('tr');
+        row.innerHTML = `
+          <td>${d.name}</td>
+          <td>${d.dept}</td>
+          <td><a href="tel:${d.phone}">${d.phone}</a></td>
+          <td>${d.mail}</td>
+          <td><button class="deleteBtn" onclick="deleteRow(this)">❌</button></td>`;
+        tbody.appendChild(row);
+      });
+    }
+
+    // =============================
+    // Logout-Handling
+    // =============================
+    function startLogoutTimer() {
+      clearTimeout(logoutTimer);
+      logoutTimer = setTimeout(autoLogout, LOGOUT_TIME);
+    }
+
+    function resetLogoutTimer() {
+      if (isLoggedIn) startLogoutTimer();
+    }
+
+    function manualLogout() {
+      autoLogout();
+    }
+
+    function autoLogout() {
+      isLoggedIn = false;
+      isAdmin = false;
+
+      document.getElementById('mainContent').style.display = 'none';
+      document.getElementById('loginScreen').style.display = 'block';
+      document.getElementById('adminArea').style.display = 'none';
+      document.querySelectorAll('.deleteBtn').forEach(b => b.style.display = 'none');
+
+      document.getElementById('viewPassword').value = '';
+      document.getElementById('adminPassword').value = '';
+
+      alert('Automatischer Logout');
+    }
+
+    document.addEventListener('click', resetLogoutTimer);
+    document.addEventListener('keydown', resetLogoutTimer);
+
+    // =============================
+    // Login
+    // =============================
+    function viewLogin() {
+      const pw = document.getElementById('viewPassword').value;
+      if (pw === VIEW_PASSWORD) {
+        isLoggedIn = true;
+        document.getElementById('loginScreen').style.display = 'none';
+        document.getElementById('mainContent').style.display = 'block';
+        loadTable();
+        startLogoutTimer();
+      } else alert('Falsches Passwort');
+    }
+
+    function login() {
+      const pw = document.getElementById('adminPassword').value;
+      if (pw === ADMIN_PASSWORD) {
+        isAdmin = true;
+        document.getElementById('adminArea').style.display = 'block';
+        document.querySelectorAll('.deleteBtn').forEach(b => b.style.display = 'inline');
+        resetLogoutTimer();
+      } else alert('Falsches Admin-Passwort');
+    }
+
+    // =============================
+    // Einträge
+    // =============================
+    function addEntry() {
+      if (!isAdmin) return;
+      const name = nameInput.value.trim();
+      const dept = deptInput.value.trim();
+      const phone = phoneInput.value.trim();
+      const mail = mailInput.value.trim();
+      if (!name || !phone) return alert('Name und Telefon sind Pflichtfelder');
+
+      const row = document.createElement('tr');
+      row.innerHTML = `
+        <td>${name}</td>
+        <td>${dept}</td>
+        <td><a href="tel:${phone}">${phone}</a></td>
+        <td>${mail}</td>
+        <td><button class="deleteBtn" onclick="deleteRow(this)">❌</button></td>`;
+      document.querySelector('#phoneTable tbody').appendChild(row);
+      saveTable();
+      resetLogoutTimer();
+
+      nameInput.value = deptInput.value = phoneInput.value = mailInput.value = '';
+    }
+
+    function deleteRow(btn) {
+      if (!isAdmin) return;
+      btn.closest('tr').remove();
+      saveTable();
+      resetLogoutTimer();
+    }
+
+    // =============================
+    // Suche
+    // =============================
+    function filterTable() {
+      const filter = searchInput.value.toLowerCase();
+      document.querySelectorAll('#phoneTable tbody tr').forEach(r => {
+        r.style.display = r.innerText.toLowerCase().includes(filter) ? '' : 'none';
+      });
+    }
+
+    // =============================
+    // DOM Shortcuts
+    // =============================
+    const nameInput = document.getElementById('name');
+    const deptInput = document.getElementById('dept');
+    const phoneInput = document.getElementById('phone');
+    const mailInput = document.getElementById('mail');
+    const searchInput = document.getElementById('searchInput');
+  </script>
+</body>
+</html>
